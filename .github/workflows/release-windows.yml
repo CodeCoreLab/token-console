@@ -37,7 +37,7 @@ jobs:
         shell: pwsh
         run: |
           $ver = $env:TAG.TrimStart("v")
-          Set-Content -Encoding ascii -Path tauri.override.json -Value ("{"version":"$ver"}")
+          Set-Content -Encoding ascii -Path tauri.override.json -Value ('{"version":"' + $ver + '"}')
           npx tauri build --bundles nsis --config tauri.override.json
 
       - name: Upload to Release
