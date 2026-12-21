@@ -1,0 +1,54 @@
+name: release-windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "release tag (e.g. v0.1.1)"
+        required: true
+        default: "v0.1.1"
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install CLI deps
+        shell: pwsh
+        run: npm ci
+
+      - name: Build NSIS bundle
+        shell: pwsh
+        run: |
+          $ver = $env:TAG.TrimStart("v")
+          npx tauri build --bundles nsis --config "{\"version\":\"$ver\"}"
+
+      - name: Upload to Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ver = $env:TAG.TrimStart("v")
+          $src = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          $dst = "token-console_${ver}_x64-setup.exe"
+          Copy-Item $src.FullName $dst
+          $hash = (Get-FileHash $dst -Algorithm SHA256).Hash.ToLower()
+          "$hash  $dst" | Out-File -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          gh release upload $env:TAG $dst SHA256SUMS.txt --clobber --repo ${{ github.repository }}
