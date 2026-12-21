@@ -19,9 +19,22 @@ jobs:
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
+      # 构建源 = 触发 ref 本身：push tag 时就是该 tag；workflow_dispatch 时就是所选分支（默认 master）
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag || github.ref_name }}
+          ref: ${{ github.ref_name }}
+
+      - name: 版本一致性断言（tag = package.json = tauri.conf.json = Cargo.toml）
+        shell: pwsh
+        run: |
+          $ver = $env:TAG.TrimStart("v")
+          $pkg = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tauri = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $cargo = (Select-String -Path src-tauri/Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          Write-Host "tag=$ver package.json=$pkg tauri.conf.json=$tauri Cargo.toml=$cargo"
+          if ($pkg -ne $ver -or $tauri -ne $ver -or $cargo -ne $ver) {
+            throw "版本不一致：要求 tag=$ver，实际 package.json=$pkg tauri.conf.json=$tauri Cargo.toml=$cargo"
+          }
 
       - uses: actions/setup-node@v4
         with:
@@ -35,10 +48,7 @@ jobs:
 
       - name: Build NSIS bundle
         shell: pwsh
-        run: |
-          $ver = $env:TAG.TrimStart("v")
-          Set-Content -Encoding ascii -Path tauri.override.json -Value ('{"version":"' + $ver + '"}')
-          npx tauri build --bundles nsis --config tauri.override.json
+        run: npx tauri build --bundles nsis
 
       - name: Upload to Release
         shell: pwsh
